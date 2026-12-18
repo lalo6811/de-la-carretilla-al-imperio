@@ -159,7 +159,7 @@ const T := {
 	"regular_tip": ["Tu cliente frecuente te dejó %s de propina", "Your regular left a %s tip"],
 	"clean_title": ["El local está hecho un desastre", "The shop is a mess"],
 	"clean_desc": ["Toca los sacos, cajas y escombros en el piso. Faltan %d.", "Tap the bags, boxes, and rubble on the floor. %d left."],
-	"shop_clean_done": ["¡Local limpio! Ya puedes abrir", "Shop is clean! You can open now"],
+	"shop_clean_done": ["¡Local limpio y abierto!", "Shop is clean and open!"],
 	"you_are_away": ["Fuiste a la mina", "You went to the mine"],
 	"back_in": ["Vuelvo en", "Back in"],
 	"closed_short": ["VUELVO", "BACK IN"],
