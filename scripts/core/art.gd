@@ -343,7 +343,7 @@ func sprite(name: String, pos := Vector2.ZERO) -> Sprite2D:
 	return sp
 
 func person(look: Dictionary) -> Node2D:
-	var P = load("res://scripts/core/person.gd")
+	var P = load("res://scripts/core/person_view_3d.gd")
 	var p = P.new()
 	p.setup(look)
 	return p

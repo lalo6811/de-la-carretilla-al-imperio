@@ -18,10 +18,13 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("/tmp/shots")
 	await get_tree().process_frame
 	Game.new_game(1, "Test", Art.default_look("f"))
+	ok(Game.load_game(1), "recargar una partida antes de limpiar")
+	ok(Game.clean_spot(0), "se puede limpiar un monton al recargar")
+	ok(Game.load_game(1) and not Game.s["dirt"].has(0) and int(Game.s["energy"]) == 19, "la limpieza queda guardada de inmediato")
 	main.goto("game")
 	await get_tree().create_timer(0.5).timeout
 	var gs = main.current
-	for i in 6: Game.clean_spot(i)
+	for i in Game.s["dirt"].duplicate(): Game.clean_spot(i)
 	ok(Game.shop_stage() == 1, "limpieza abre el local")
 	await get_tree().create_timer(2.5).timeout
 	ok(Game.customers.size() == 1 and int(Game.customers[0].get("tut", 0)) == 1, "tutorial: llega Dona Mari")

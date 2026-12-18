@@ -4,6 +4,7 @@ extends Node2D
 const GROUND := 252.0
 const PILES := [["arena", 36], ["grava", 98], ["tepetate", 156], ["piedra", 204], ["tezontle", 242]]
 var bg: Sprite2D
+var _own_mine := false
 var _t := 0.0
 var _vehs := {}   # vid -> Sprite2D
 var _people := {} # vid -> Person
@@ -22,12 +23,13 @@ class Labels extends Node2D:
 			var txt: String = get_node("/root/L").t("item_" + id) if ok else "?"
 			var w: float = U.f_ui_bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			var x: float = float(l[1]) - w / 2.0
-			draw_rect(Rect2(x - 4, 219, w + 8, 14), Color(0.23, 0.15, 0.09, 0.78))
-			draw_string(U.f_ui_bold, Vector2(x, 230), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f7eedb") if ok else Color("c9b9a6"))
+			draw_style_box(U.sb(Color("49382c"), Color("49382c"), 0, 0, false, 5), Rect2(x - 5, 190, w + 10, 16))
+			draw_string(U.f_ui_bold, Vector2(x, 202), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("f7eedb") if ok else Color("c9b9a6"))
 
 func _ready() -> void:
 	bg = Sprite2D.new(); bg.centered = false; bg.scale = Vector2(1.0 / 3.0, 1.0 / 3.0)
 	add_child(bg)
+	_update_background()
 	labels = Labels.new(); add_child(labels)
 	# minero que carga los vehiculos
 	var mlook := {"gender": "m", "body": "broad", "skin": 3, "face": "bigote", "hair": "corto", "hair_color": 0, "acc": "paliacate",
@@ -52,9 +54,14 @@ func _ready() -> void:
 	dust.z_index = 20
 	add_child(dust)
 
+func _update_background() -> void:
+	_own_mine = bool(Game.s["own_mine"])
+	bg.texture = load("res://assets/scenarios/cantera_propia.webp" if _own_mine else "res://assets/scenarios/cantera.webp") as Texture2D
+
+
 func _process(delta: float) -> void:
 	_t += delta
-	bg.texture = Art.tex("mine_own" if Game.s["own_mine"] else "mine")
+	if _own_mine != bool(Game.s["own_mine"]): _update_background()
 	var active := {}
 	var lane := 0
 	var loading_x := -1.0
@@ -148,7 +155,7 @@ func _process(delta: float) -> void:
 	miner.scale = Vector2(0.48 * face, 0.48)
 	miner.z_index = 30
 	dust.position = Vector2(pile_x + 4.0, GROUND - 14.0)
-	var up := sin((miner._t + miner._seed) * 4.5) < -0.5
+	var up := sin(miner.animation_time() * 4.5) < -0.5
 	dust.emitting = miner.shoveling and up
 	for vid in _vehs.keys():
 		if not active.has(vid):

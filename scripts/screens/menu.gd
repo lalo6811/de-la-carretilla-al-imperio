@@ -1,28 +1,19 @@
 extends Control
 ## Menu principal.
 
-var walker: Node2D
-var wb: Sprite2D
-var _t := 0.0
+const STAGE := preload("res://scripts/screens/story_stage.gd")
 
 func _ready() -> void:
 	var main := get_parent()
-	var scene := Node2D.new()
-	add_child(scene)
-	scene.add_child(Art.sprite("facade_new"))
 	var latest := Game.latest_slot()
-	var look := Art.default_look("m")
+	var stage := STAGE.new()
+	stage.chapter = "menu"
+	stage.look = Art.default_look("m")
 	if latest >= 0:
 		var inf := Game.slot_info(latest)
-		if inf.has("look") and inf["look"] is Dictionary and not inf["look"].is_empty(): look = inf["look"]
-	wb = Art.sprite("veh_wheelbarrow_1")
-	scene.add_child(wb)
-	walker = Art.person(look)
-	walker.scale = Vector2(0.42, 0.42)
-	walker.position = Vector2(-40, 246)
-	walker.walking = true
-	walker.pushing = true
-	scene.add_child(walker)
+		if inf.has("look") and inf["look"] is Dictionary and not inf["look"].is_empty():
+			stage.look = inf["look"]
+	add_child(stage)
 
 	var col := UI.vbox(10)
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -64,16 +55,6 @@ func _ready() -> void:
 	var ver := UI.label("v" + str(ProjectSettings.get_setting("application/config/version")) + " · " + L.t("prototype"), 12, UI.DIM)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(ver)
-
-func _process(delta: float) -> void:
-	_t += delta
-	walker.position.x += delta * 34.0
-	if walker.position.x > 420: walker.position.x = -60
-	var hands: Vector2 = walker.hands_local() * 0.42
-	var k := (-hands.y) / 16.0
-	wb.scale = Vector2(k / 3.0, k / 3.0)
-	wb.centered = false
-	wb.position = Vector2(walker.position.x + absf(hands.x) - 4.0 * k, walker.position.y - 38.0 * k + (0.6 if int(_t * 8) % 2 == 0 else 0.0))
 
 func on_back() -> void:
 	Game.save_game()

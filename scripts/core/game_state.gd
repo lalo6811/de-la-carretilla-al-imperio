@@ -121,6 +121,9 @@ func load_game(i: int) -> bool:
 	# normaliza tipos que JSON convierte a float
 	for k in s["inv"].keys():
 		s["inv"][k] = int(s["inv"][k])
+	var dirt: Array = s["dirt"]
+	for index in dirt.size():
+		dirt[index] = int(dirt[index])
 	if int(s.get("version", 1)) < 2:
 		s["tutorial"] = 5 if int(s.get("shop_stage", 0)) >= 1 else 0
 	_migrate()
@@ -426,6 +429,7 @@ func clean_spot(idx: int) -> bool:
 		toast.emit(L.t("shop_clean_done"))
 		if int(s["tutorial"]) == 0: set_tutorial(1)
 		_spawn_timer = 1.5
+	save_game()
 	changed.emit()
 	return true
 

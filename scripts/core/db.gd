@@ -39,7 +39,7 @@ const ITEM_ORDER := ["arena", "grava", "tepetate", "piedra", "tezontle", "cement
 const SHOP_STAGES := [
 	{"cost": 0, "lvl": 1, "patio": 24, "shelf": 16, "queue": 1, "demand": 0},       # 0 abandonado (se limpia)
 	{"cost": 0, "lvl": 1, "patio": 30, "shelf": 20, "queue": 2, "demand": 1},       # 1 limpio
-	{"cost": 500, "lvl": 2, "patio": 36, "shelf": 45, "queue": 2, "demand": 2},     # 2 anaqueles nuevos
+	{"cost": 500, "lvl": 1, "patio": 36, "shelf": 45, "queue": 2, "demand": 2},     # 2 ampliacion de anaqueles
 	{"cost": 1500, "lvl": 3, "patio": 50, "shelf": 60, "queue": 3, "demand": 3},    # 3 pintura y letrero
 	{"cost": 4000, "lvl": 5, "patio": 70, "shelf": 90, "queue": 3, "demand": 5},    # 4 mostrador grande
 	{"cost": 12000, "lvl": 7, "patio": 110, "shelf": 140, "queue": 4, "demand": 7}, # 5 ampliacion

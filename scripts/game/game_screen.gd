@@ -10,7 +10,12 @@ var sub_local := "counter"
 const HUD_H := 66
 const WORLD_TOP := 66
 const WORLD_H := 272
-const NAV_H := 64
+const CATALOG := preload("res://scripts/game/catalog_world.gd")
+const WORK_GREEN := Color("263f36")
+const WORK_CREAM := Color("f7f2e3")
+const WORK_LINE := Color("d1c7ac")
+const ISO_SHOP := preload("res://scripts/game/shop_iso_world.gd")
+const NAV_H := 70
 const OVERLAP := 8
 
 var hud_money: Label
@@ -123,7 +128,7 @@ func _ready() -> void:
 	Game.customer_left.connect(_on_customer_left)
 	Game.passed_by.connect(_on_passed_by)
 	Game.achievement.connect(_on_achievement)
-	Game.phase_changed.connect(_mark_dirty)
+	Game.phase_changed.connect(_on_shop_phase_changed)
 	Game.playing = true
 	Game.paused = false
 	spot = load("res://scripts/game/spotlight.gd").new()
@@ -131,6 +136,7 @@ func _ready() -> void:
 	spot_layer.layer = 50
 	add_child(spot_layer)
 	spot_layer.add_child(spot)
+	resized.connect(_layout_active_world)
 	if Game.at_home() and tab == "local": tab = "house"
 	_set_tab(tab)
 	if not Game.offline_report.is_empty() and (int(Game.offline_report.get("earned", 0)) > 0 or int(Game.offline_report.get("trips", 0)) > 0):
@@ -166,9 +172,18 @@ func _pill(parent: Control, ic: String, bg: Color, fg: Color) -> Label:
 	parent.add_child(p)
 	return l
 
+func _work_bar(padding: int) -> PanelContainer:
+	var bar := PanelContainer.new()
+	var style := UI.sb(WORK_GREEN, Color("172e26"), 0, padding, false, 0)
+	style.border_width_bottom = 2
+	style.content_margin_bottom = padding
+	bar.add_theme_stylebox_override("panel", style)
+	return bar
+
+
 func _build_layout() -> void:
 	# --- barra de arriba (madera)
-	var hud := UI.wood_bar(6)
+	var hud := _work_bar(6)
 	hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	hud.offset_bottom = HUD_H
 	add_child(hud)
@@ -234,8 +249,9 @@ func _build_layout() -> void:
 	panel_scroll.offset_right = -8
 	add_child(panel_scroll)
 	# --- barra de abajo (madera con objetos)
-	var nav := UI.wood_bar(4)
+	var nav := _work_bar(4)
 	nav.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	nav.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	nav.offset_top = -NAV_H
 	add_child(nav)
 	var nh := UI.hbox(2)
@@ -249,7 +265,7 @@ func _build_layout() -> void:
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		b.expand_icon = false
 		b.add_theme_font_override("font", UI.f_ui_bold)
-		b.add_theme_font_size_override("font_size", 11)
+		b.add_theme_font_size_override("font_size", 12)
 		b.add_theme_constant_override("icon_max_width", 30)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, NAV_H - 8)
@@ -265,7 +281,7 @@ func _set_tab(t: String) -> void:
 	for k in nav_buttons:
 		var b: Button = nav_buttons[k]
 		var on: bool = k == t
-		var st := UI.sb(Color(1, 1, 1, 0.12) if on else Color(0, 0, 0, 0), UI.YELLOW if on else Color(0, 0, 0, 0), 2, 3, false, 10)
+		var st := UI.sb(Color("395b4a") if on else Color(0, 0, 0, 0), UI.YELLOW if on else Color(0, 0, 0, 0), 2, 3, false, 10)
 		b.add_theme_stylebox_override("normal", st)
 		b.add_theme_stylebox_override("hover", st)
 		b.add_theme_stylebox_override("pressed", st)
@@ -275,17 +291,23 @@ func _set_tab(t: String) -> void:
 	_rebuild()
 
 func _world_key() -> String:
-	if tab == "mine": return "mine"
-	var home := tab == "house" or ((tab == "upgrades" or tab == "store") and Game.at_home())
-	if outside and (tab == "local" or tab == "house"): return "ext_house" if home else "ext_shop"
-	return "house" if home else "shop"
+	if tab in ["mine", "upgrades", "store"]:
+		return tab
+	var home := tab == "house"
+	if outside and tab == "house": return "ext_house"
+	if outside and tab == "local" and Game.shop_stage() > 2: return "ext_shop"
+	if home: return "house"
+	return "iso_shop" if Game.shop_stage() <= 2 else "shop"
 
 func _load_world() -> void:
 	## Los escenarios se crean una vez y solo se esconden: la gente sigue donde estaba
 	var key := _world_key()
+	if key == "shop" and worlds.has("iso_shop"):
+		worlds["iso_shop"].queue_free()
+		worlds.erase("iso_shop")
 	# la casa y la vista de afuera se rehacen si cambio la etapa
 	var stamp := "%d-%d-%d-%s" % [Game.shop_stage(), Game.house_stage(), Game.s["fleet"].size(), Game.s["transport"]]
-	if worlds.has(key) and key != "shop" and key != "mine" and worlds[key].get_meta("stamp", "") != stamp:
+	if worlds.has(key) and key not in ["iso_shop", "shop", "mine", "upgrades", "store"] and worlds[key].get_meta("stamp", "") != stamp:
 		worlds[key].queue_free()
 		worlds.erase(key)
 	for k in worlds:
@@ -296,7 +318,12 @@ func _load_world() -> void:
 			"mine": path = "res://scripts/game/mine_world.gd"
 			"house": path = "res://scripts/game/house_world.gd"
 			"ext_shop", "ext_house": path = "res://scripts/game/exterior_world.gd"
-		var w: Node2D = (load(path) as GDScript).new()
+		var w: Node2D
+		if key in ["upgrades", "store"]:
+			w = CATALOG.new()
+			w.section = key
+		else:
+			w = ISO_SHOP.new() if key == "iso_shop" else (load(path) as GDScript).new()
 		if key.begins_with("ext_"): w.which = "house" if key == "ext_house" else "shop"
 		w.set_meta("stamp", stamp)
 		world_holder.add_child(w)
@@ -304,14 +331,60 @@ func _load_world() -> void:
 			w.customer_tapped.connect(_on_customer_tapped)
 			w.visitor_tapped.connect(_visitor_popup)
 			w.driver_tapped.connect(_on_driver_tapped)
+		if key == "iso_shop":
+			w.inventory_tapped.connect(_open_iso_inventory)
+			w.expansion_tapped.connect(_confirm_first_expansion)
+			w.facade_tapped.connect(_toggle_outside)
 		worlds[key] = w
 	world = worlds[key]
+	if world is ISO_SHOP:
+		world.set_exterior(outside and tab == "local", tab == "local")
+	_layout_active_world()
+
+
+func _layout_active_world() -> void:
+	if world is ISO_SHOP:
+		var extra_height := roundi(clampf((size.y - 640.0) / 2.0, 0.0, 56.0))
+		var height := ISO_SHOP.VIEW_SIZE.y + extra_height
+		_resize_world(height)
+		world.set_view_height(height)
+	elif world is CATALOG:
+		_resize_world(CATALOG.SIZE.y)
+	else:
+		_resize_world(WORLD_H)
+
+
+func _resize_world(height: float) -> void:
+	world_holder.size.y = height
+	panel_scroll.offset_top = WORLD_TOP + height - OVERLAP
+
+
+func _open_iso_inventory() -> void:
+	if tab != "local":
+		_set_tab("local")
+	sub_local = "inventory"
+	panel_scroll.scroll_vertical = 0
+	_rebuild()
+
+
+func _confirm_first_expansion() -> void:
+	if Game.shop_stage() != 1:
+		return
+	var next: Dictionary = DB.SHOP_STAGES[2]
+	var desc := L.t("iso_expand_desc") % [Game.space_cap("shelf"), int(next["shelf"])]
+	var buy := func() -> void:
+		if Game.shop_stage() == 1 and Game.upgrade_shop():
+			_load_world()
+			_rebuild()
+	UI.confirm(L.t("shop_stage_2"), desc, buy, L.t("iso_buy_expansion") % UI.money(int(next["cost"])))
 
 func _on_driver_tapped(vid: int) -> void:
 	Sfx.play("click")
 	_load_popup(vid, false)
 
 func _toggle_outside() -> void:
+	if _transit:
+		return
 	outside = not outside
 	# la vista de afuera siempre se arma de nuevo (muestra lo que tienes ahorita)
 	for k in ["ext_shop", "ext_house"]:
@@ -339,17 +412,37 @@ func _nav_pressed(t: String) -> void:
 	outside = false
 	_set_tab(t)
 
-func _go_home() -> void:
-	Game.go_home()
-	outside = false
-	_play_transit(true, func(): _set_tab("house"))
+func _on_shop_phase_changed() -> void:
+	_mark_dirty()
+	if tab == "local" and world is ISO_SHOP and Game.phase() in ["open", "closed"] and not outside:
+		outside = true
+		_load_world()
 
-func _play_transit(to_home: bool, done: Callable) -> void:
+
+func _go_home() -> void:
+	if _transit:
+		return
+	var travel_time := 2.8
+	if tab == "local" and world is ISO_SHOP and Game.shop_open():
+		_transit = true
+		outside = true
+		_load_world()
+		Game.go_home()
+		await get_tree().create_timer(ISO_SHOP.SHUTTER_TRAVEL_TIME).timeout
+		travel_time -= ISO_SHOP.SHUTTER_TRAVEL_TIME
+	else:
+		Game.go_home()
+	outside = false
+	_play_transit(true, func(): _set_tab("house"), travel_time)
+
+func _play_transit(to_home: bool, done: Callable, duration := 2.8) -> void:
 	## Animacion de la calle entre la casa y el local
 	_transit = true
+	_resize_world(WORLD_H)
 	for k in worlds: worlds[k].visible = false
 	var st = load("res://scripts/game/street_world.gd").new()
 	st.to_home = to_home
+	st.duration = duration
 	world = st
 	world_holder.add_child(st)
 	for c in panel_scroll.get_children(): c.queue_free()
@@ -421,6 +514,8 @@ func _update_spotlight() -> void:
 	spot.clear()
 	if _transit or not Game.tutorial_on(): return
 	var step := int(Game.s["tutorial"])
+	if world is ISO_SHOP and tab == "local" and step in [0, 1, 2]:
+		return
 	var tgt = null
 	match step:
 		0:
@@ -540,15 +635,22 @@ func _rebuild() -> void:
 	_sig = _signature()
 	tut_targets.clear()
 	var sv := panel_scroll.scroll_vertical
-	for c in panel_scroll.get_children(): c.queue_free()
+	for c in panel_scroll.get_children():
+		panel_scroll.remove_child(c)
+		c.queue_free()
 	dyn.clear()
-	var v := UI.vbox(8)
+	var v := UI.vbox(9)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel_scroll.add_child(v)
 	var top_pad := Control.new(); top_pad.custom_minimum_size = Vector2(0, OVERLAP + 2)
 	v.add_child(top_pad)
 	var tut := _tutorial_text()
-	if tut != "": _abuelo_tip(v, tut)
+	var iso_intro := world is ISO_SHOP and tab == "local" and sub_local == "counter" and int(Game.s["tutorial"]) <= 1
+	var offer_expansion := world is ISO_SHOP and tab == "local" and sub_local == "counter" and Game.shop_stage() == 1 and int(Game.s["tutorial"]) >= 2
+	if offer_expansion:
+		var cost := int(DB.SHOP_STAGES[2]["cost"])
+		v.add_child(UI.btn(L.t("iso_buy_expansion") % UI.money(cost), _confirm_first_expansion, "primary", 42))
+	if tut != "" and not iso_intro: _abuelo_tip(v, tut)
 	match tab:
 		"local": _panel_local(v)
 		"mine": _panel_mine(v)
@@ -557,7 +659,7 @@ func _rebuild() -> void:
 		"store": _panel_store(v)
 	if tut == "":
 		_abuelo_tip(v, _tip_text())
-	if (tab == "local" or tab == "house") and not Game.tutorial_on():
+	if (tab == "local" or tab == "house") and not Game.tutorial_on() and not world is ISO_SHOP:
 		var ob := UI.btn(L.t("view_inside") if outside else L.t("view_outside"), _toggle_outside, "ghost", 34)
 		v.add_child(ob)
 	var bottom_pad := Control.new(); bottom_pad.custom_minimum_size = Vector2(0, 6)
@@ -569,12 +671,12 @@ func _section(v: Control, title: String, color := UI.BONE) -> void:
 	var l := Label.new()
 	l.text = title
 	l.add_theme_font_override("font", UI.f_title)
-	l.add_theme_font_size_override("font_size", 15)
+	l.add_theme_font_size_override("font_size", 18)
 	l.add_theme_color_override("font_color", color)
 	v.add_child(l)
 
 func _row_card(v: Control, blueprint := false) -> HBoxContainer:
-	var c := UI.blueprint_card(8) if blueprint else UI.card(UI.PANEL, UI.LINE, 8)
+	var c := UI.card(Color("2e4a58"), Color("5f7a82"), 9) if blueprint else UI.card(WORK_CREAM, WORK_LINE, 9)
 	var h := UI.hbox(8)
 	c.add_child(h)
 	v.add_child(c)
@@ -591,7 +693,7 @@ func _texts(h: Control, title: String, sub: String, sub_col := UI.DIM, blueprint
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(tl)
 	if sub != "":
-		var sl := UI.wrap_label(sub, 13, Color("c8d8f4") if blueprint else sub_col)
+		var sl := UI.wrap_label(sub, 14, Color("c8d8f4") if blueprint else sub_col)
 		tv.add_child(sl)
 	h.add_child(tv)
 	return tv
@@ -602,11 +704,13 @@ func _folder_tabs(v: Control, items: Array, current: String, on_pick: Callable) 
 		var key: String = st[0]
 		var pick := func() -> void:
 			on_pick.call(key)
-		var b := UI.btn(L.t(st[1]), pick, "primary" if current == key else "ghost", 32)
+		var b := UI.btn(L.t(st[1]), pick, "primary" if current == key else "ghost", 38)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_font_size_override("font_size", 13)
 		tabs.add_child(b)
-	v.add_child(tabs)
+	var track := UI.card(Color("e1ddc8"), Color("cac4a9"), 4)
+	track.add_child(tabs)
+	v.add_child(track)
 
 # ---------------------------------------------------------------- LOCAL
 func _panel_local(v: VBoxContainer) -> void:
@@ -620,6 +724,9 @@ func _panel_local(v: VBoxContainer) -> void:
 		"supplier": _local_supplier(v)
 
 func _local_counter(v: VBoxContainer) -> void:
+	if world is ISO_SHOP and int(Game.s["tutorial"]) <= 1:
+		_first_shop_order(v)
+		return
 	if Game.shop_stage() == 0:
 		var h := _row_card(v)
 		h.add_child(UI.icon("dirt_bag", 40))
@@ -750,6 +857,29 @@ func _local_counter(v: VBoxContainer) -> void:
 					_rebuild(), "ghost", 36)
 			v.add_child(eb)
 
+func _first_shop_order(v: VBoxContainer) -> void:
+	var row := _row_card(v)
+	if Game.shop_stage() == 0:
+		row.add_child(UI.icon("dirt_bag", 35))
+		_texts(row, L.t("clean_title"), L.t("clean_desc") % Game.s["dirt"].size())
+		return
+	if Game.customers.is_empty():
+		row.add_child(UI.icon("ic_clock", 35))
+		_texts(row, L.t("waiting_customers"), L.t("waiting_desc"))
+		return
+	var c: Dictionary = Game.customers[0]
+	row.add_child(UI.person_view(c["look"], 42, "idle", true))
+	var items := PackedStringArray()
+	for line: Dictionary in c["order"]:
+		var qty := int(line["qty"])
+		var id: String = line["id"]
+		items.append("%d %s · %s" % [qty, _unit(id, qty), L.t("item_" + id)])
+	_texts(row, c["name"], "\n".join(items))
+	var deliver := UI.btn(L.t("iso_deliver") % UI.money(int(c["price"])), func(): _deliver(c), "primary", 42)
+	deliver.disabled = not Game.can_fulfill(c)
+	v.add_child(deliver)
+
+
 func _morning_card(v: VBoxContainer) -> void:
 	## Antes de abrir: preparas material y luego abres la cortina
 	var c := UI.card(UI.PAPER, Color("e2d4b4"), 10)
@@ -765,12 +895,11 @@ func _morning_card(v: VBoxContainer) -> void:
 		if int(e["day"]) <= int(Game.s["day"]): enc += 1
 	if enc > 0: cv.add_child(UI.label("• " + L.t("encargos_today") % enc, 14, UI.CORAL))
 	if int(Game.s["clerks"]) > 0: cv.add_child(UI.label("• " + L.t("clerk_line_info") % Game.clerk_quota(), 14, UI.BONE))
-	v.add_child(c)
 	var ob := UI.btn(L.t("open_shop"), func():
 		Game.open_shop()
-		_rebuild(), "stamp", 60)
-	ob.rotation = deg_to_rad(-2)
+		_rebuild(), "primary", 44)
 	v.add_child(ob)
+	v.add_child(c)
 
 func _quota_bar(v: VBoxContainer) -> void:
 	var h := UI.hbox(6)
@@ -973,13 +1102,22 @@ func _send_delivery(c: Dictionary) -> void:
 		_rebuild()
 
 func _local_inventory(v: VBoxContainer) -> void:
+	var meters := UI.hbox(8)
 	for kind in ["patio", "shelf"]:
-		var used := Game.space_used(kind); var cap := Game.space_cap(kind)
-		var h := UI.hbox(6)
-		h.add_child(UI.icon("ic_arena" if kind == "patio" else "ic_box", 24))
-		h.add_child(UI.label(L.t("space_" + kind) + " %d / %d" % [used, cap], 16, UI.CORAL if used >= cap else UI.BONE))
-		v.add_child(h)
-		v.add_child(UI.progress(used, cap, UI.SAND if used < cap else UI.CORAL, 8))
+		var used := Game.space_used(kind)
+		var cap := Game.space_cap(kind)
+		var card := UI.card(WORK_CREAM, WORK_LINE, 9)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var column := UI.vbox(4)
+		var row := UI.hbox(5)
+		row.add_child(UI.icon("ic_arena" if kind == "patio" else "ic_box", 23))
+		row.add_child(UI.label(L.t("space_" + kind), 14, WORK_GREEN, true))
+		column.add_child(row)
+		column.add_child(UI.label("%d / %d" % [used, cap], 20, UI.CORAL if used >= cap else WORK_GREEN, true))
+		column.add_child(UI.progress(used, cap, UI.MINT if used < cap else UI.CORAL, 8))
+		card.add_child(column)
+		meters.add_child(card)
+	v.add_child(meters)
 	v.add_child(UI.wrap_label(L.t("space_help"), 12, UI.DIM))
 	var pend := Game.pending_loads()
 	if pend > 0: v.add_child(UI.label(L.t("incoming") % pend, 14, UI.MINT))
@@ -1012,8 +1150,10 @@ func _local_inventory(v: VBoxContainer) -> void:
 
 func _local_supplier(v: VBoxContainer) -> void:
 	var nd := Game.next_supplier_day()
-	var info := L.t("sup_days") + " " + (L.t("sup_came_today") if Game.supplier_today() else "") + L.t("sup_next") % Game.day_name(nd)
-	v.add_child(UI.wrap_label(info, 14, UI.DIM))
+	var schedule := _row_card(v)
+	schedule.add_child(UI.icon("ic_clock", 34))
+	var next := L.t("sup_came_today").strip_edges() if Game.supplier_today() else L.t("sup_next") % Game.day_name(nd)
+	_texts(schedule, next, L.t("sup_days"))
 	# pedidos pendientes
 	if not Game.s["supplier_orders"].is_empty():
 		var pend := []
@@ -1046,12 +1186,15 @@ func _local_supplier(v: VBoxContainer) -> void:
 
 # ---------------------------------------------------------------- MINA
 func _panel_mine(v: VBoxContainer) -> void:
+	var status := _row_card(v)
+	status.add_child(UI.icon("nav_mine", 36))
+	var title := L.t("mine_open_today") if Game.mine_open() else L.t("mine_closed_today")
+	_texts(status, title, L.t("patio_room") % Game.patio_room(), WORK_GREEN)
 	if Game.s["own_mine"]: v.add_child(UI.wrap_label(L.t("own_mine_info"), 14, UI.MINT))
-	v.add_child(UI.label((L.t("mine_open_today") if Game.mine_open() else L.t("mine_closed_today")) + " · " + L.t("patio_room") % Game.patio_room(), 14, UI.BONE if Game.mine_open() else UI.CORAL))
-	_section(v, L.t("dispatch"))
+	_section(v, L.t("dispatch"), WORK_GREEN)
 	for veh in Game.s["fleet"]:
-		var card := UI.card(UI.PANEL, UI.LINE, 8)
-		var cv := UI.vbox(6)
+		var card := UI.card(WORK_CREAM, WORK_LINE, 9)
+		var cv := UI.vbox(7)
 		card.add_child(cv)
 		v.add_child(card)
 		var h := UI.hbox(8)
@@ -1290,7 +1433,8 @@ func _panel_house(v: VBoxContainer) -> void:
 	v.add_child(ach)
 	var eh := _row_card(v)
 	eh.add_child(UI.icon("ic_energy", 36))
-	_texts(eh, L.t("energy") + " %d/%d" % [int(Game.s["energy"]), Game.energy_max()], L.t("energy_desc") % str(DB.HOUSE_STAGES[Game.house_stage()]["regen"]))
+	var energy := _texts(eh, L.t("energy") + " %d/%d" % [int(Game.s["energy"]), Game.energy_max()], L.t("energy_desc") % str(DB.HOUSE_STAGES[Game.house_stage()]["regen"]))
+	energy.add_child(UI.progress(Game.s["energy"], Game.energy_max(), UI.MINT, 8))
 	var ad_e := UI.btn("+10", func(): Mon.show_rewarded("energy", func(): Game.add_energy(10)), "ad", 36)
 	ad_e.icon = Art.tex("ic_ad")
 	eh.add_child(ad_e)
@@ -1359,7 +1503,13 @@ func _panel_upgrades(v: VBoxContainer) -> void:
 	elif st + 1 < DB.SHOP_STAGES.size():
 		var d: Dictionary = DB.SHOP_STAGES[st + 1]
 		_texts(h, L.t("shop_stage_%d" % (st + 1)), L.t("shop_benefit") % [int(d["patio"]), int(d["shelf"]), int(d["queue"]), int(d["demand"]) - int(DB.SHOP_STAGES[st]["demand"])] + _req_text(int(d["lvl"])), LB, BP)
-		h.add_child(_buy_btn(int(d["cost"]), func(): return Game.upgrade_shop(), int(d["lvl"])))
+		if st == 1:
+			h.add_child(UI.btn(UI.money(int(d["cost"])), _confirm_first_expansion, "primary", 38))
+		else:
+			h.add_child(_buy_btn(int(d["cost"]), func():
+				if not Game.upgrade_shop(): return false
+				_load_world()
+				return true, int(d["lvl"])))
 	else:
 		_texts(h, L.t("shop_stage_%d" % st), L.t("maxed"), LB, BP)
 	_section(v, L.t("up_vehicles"))
@@ -1441,10 +1591,10 @@ func _panel_store(v: VBoxContainer) -> void:
 	var c := UI.card(Color("fde7a8"), UI.SAND, 10)
 	var cv := UI.vbox(4)
 	c.add_child(cv)
-	var t := UI.label(L.t("prod_starter_pack"), 18, UI.SAND, true)
-	t.add_theme_font_size_override("font_size", 18)
-	cv.add_child(t)
-	cv.add_child(UI.wrap_label(L.t("starter_desc"), 15))
+	var featured := UI.hbox(9)
+	featured.add_child(UI.icon("ic_box", 42))
+	_texts(featured, L.t("prod_starter_pack"), L.t("starter_desc"))
+	cv.add_child(featured)
 	var sb := UI.btn(L.t("owned") if Game.s["starter"] else DB.PRODUCTS["starter_pack"]["price"], func(): Mon.purchase("starter_pack", _rebuild), "primary", 40)
 	sb.disabled = Game.s["starter"]
 	cv.add_child(sb)

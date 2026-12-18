@@ -20,7 +20,7 @@ const WOOD_LT := Color("6b4c38")
 const LIGHT := Color("f7eedb")
 const BLUEPRINT := Color("2f5590")
 
-const Person = preload("res://scripts/core/person.gd")
+const Person = preload("res://scripts/core/person_view_3d.gd")
 
 var f_ui: FontVariation
 var f_ui_bold: FontVariation
@@ -33,6 +33,7 @@ var theme: Theme
 var overlay: CanvasLayer
 var toast_layer: CanvasLayer
 var _toast_box: VBoxContainer
+var _vertical_safe_insets := Vector2.ZERO
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -63,6 +64,18 @@ func _ready() -> void:
 	toast_layer.add_child(_toast_box)
 
 # ---------------------------------------------------------------- estilos
+func set_vertical_safe_insets(insets: Vector2) -> void:
+	if _vertical_safe_insets == insets:
+		return
+	_vertical_safe_insets = insets
+	_toast_box.offset_top = 70 + insets.x
+	for popup_root in overlay.get_children():
+		var center := popup_root.get_node_or_null("PopupCenter") as CenterContainer
+		if center:
+			center.offset_top = insets.x
+			center.offset_bottom = -insets.y
+
+
 func sb(bg: Color, border := LINE, bw := 2, pad := 8, chunky := false, radius := 10) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -263,27 +276,21 @@ func tex_rect(t: Texture2D, size := 2) -> TextureRect:
 	return tr
 
 func person_view(look: Dictionary, height := 60.0, mood := "idle", head_only := false) -> Control:
-	## Personaje vectorial dentro de un Control (para retratos en la interfaz)
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.clip_contents = head_only
 	var p := Person.new()
 	p.setup(look)
-	var hc: Vector2 = p.B["head"]
-	var hr: float = p.B["hr"]
+	p.portrait = head_only
+	p.preview_width = height
+	p.set_mood(mood)
 	if head_only:
-		var s := height / (hr * 3.0)
-		p.scale = Vector2(s, s)
 		c.custom_minimum_size = Vector2(height, height)
-		p.position = Vector2(height / 2.0 - hc.x * s, height * 0.52 - hc.y * s)
 	else:
-		var total := -hc.y + hr * 1.5
-		var s := height / total
-		p.scale = Vector2(s, s)
-		c.custom_minimum_size = Vector2(height * 0.55, height)
-		p.position = Vector2(height * 0.275, height - 2)
+		p.scale = Vector2.ONE * height / 187.0
+		c.custom_minimum_size = Vector2(height * 0.68, height)
+		p.position = Vector2(height * 0.34, height - 2)
 	c.add_child(p)
-	if mood != "idle": p.set_mood(mood)
 	c.set_meta("person", p)
 	return c
 
@@ -356,7 +363,10 @@ func popup(title: String, content: Control, buttons: Array = [], closable := tru
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
 	var center := CenterContainer.new()
+	center.name = "PopupCenter"
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.offset_top = _vertical_safe_insets.x
+	center.offset_bottom = -_vertical_safe_insets.y
 	root.add_child(center)
 	var box := PanelContainer.new()
 	var st := paper_style(14)
