@@ -105,7 +105,6 @@ func new_game(i: int, name: String, look: Dictionary) -> void:
 		"at_home": false, "reg_last": {}, "milestones": [], "lost_warned_day": 0,
 	}
 	_migrate()
-	s["phase"] = "open"   # el dia 1 (tutorial) arranca con el local abierto
 	s["day_quota"] = 2
 	set_meta("arrive", true)
 	save_game()
@@ -143,6 +142,8 @@ func _migrate() -> void:
 	}
 	for k in defaults:
 		if not s.has(k): s[k] = defaults[k]
+	if shop_stage() == 0:
+		s["phase"] = "closed"
 	for k in ["deliveries", "perfect_days"]:
 		if not s["stats"].has(k): s["stats"][k] = 0
 	if not s["today"].has("spent"): s["today"]["spent"] = {}
@@ -426,9 +427,11 @@ func clean_spot(idx: int) -> bool:
 	Sfx.play("clean")
 	if s["dirt"].is_empty():
 		s["shop_stage"] = 1
+		s["phase"] = "open"
+		_spawn_timer = 1.5
 		toast.emit(L.t("shop_clean_done"))
 		if int(s["tutorial"]) == 0: set_tutorial(1)
-		_spawn_timer = 1.5
+		phase_changed.emit()
 	save_game()
 	changed.emit()
 	return true

@@ -414,7 +414,7 @@ func _nav_pressed(t: String) -> void:
 
 func _on_shop_phase_changed() -> void:
 	_mark_dirty()
-	if tab == "local" and world is ISO_SHOP and Game.phase() in ["open", "closed"] and not outside:
+	if tab == "local" and world is ISO_SHOP and not Game.tutorial_on() and Game.phase() in ["open", "closed"] and not outside:
 		outside = true
 		_load_world()
 

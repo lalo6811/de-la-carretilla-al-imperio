@@ -3,6 +3,13 @@ extends Node2D
 
 const GROUND := 252.0
 const PILES := [["arena", 36], ["grava", 98], ["tepetate", 156], ["piedra", 204], ["tezontle", 242]]
+const WHEELBARROW := preload("res://assets/models/local/carretilla.glb")
+const WB_SIZE := Vector2i(124, 96)
+const WB_SCALE := 0.5
+const WB_WHEEL := Vector3(0.51, 0.17, 0.0)
+const WB_GRIP := Vector3(-0.78, 0.32, 0.23)
+const WB_TRAY := Vector3(0.10, 0.53, 0.0)
+const WB_COLORS := [Color.WHITE, Color("4fa37a"), Color("e07a2e")]
 var bg: Sprite2D
 var _own_mine := false
 var _t := 0.0
@@ -11,7 +18,12 @@ var _people := {} # vid -> Person
 var labels: Node2D
 var miner: Node2D
 var dust: CPUParticles2D
-const WB_PS := 0.42
+var _wheelbarrow_view: SubViewport
+var _wheelbarrow_mesh: MeshInstance3D
+var _wheelbarrow_tier := -1
+var _wheelbarrow_ground := 0.0
+var _wheelbarrow_grip := 0.0
+var _wheelbarrow_tray := 0.0
 
 class Labels extends Node2D:
 	func _draw() -> void:
@@ -59,6 +71,68 @@ func _update_background() -> void:
 	bg.texture = load("res://assets/scenarios/cantera_propia.webp" if _own_mine else "res://assets/scenarios/cantera.webp") as Texture2D
 
 
+func _make_wheelbarrow_view() -> void:
+	# Una sola textura renderizada para todas las carretillas de la mina.
+	_wheelbarrow_view = SubViewport.new()
+	_wheelbarrow_view.size = WB_SIZE
+	_wheelbarrow_view.own_world_3d = true
+	_wheelbarrow_view.transparent_bg = true
+	add_child(_wheelbarrow_view)
+
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color("fff5e0")
+	environment.environment.ambient_light_energy = 0.62
+	_wheelbarrow_view.add_child(environment)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-41, -26, 0)
+	light.light_energy = 0.73
+	_wheelbarrow_view.add_child(light)
+
+	# Al empujar, las agarraderas suben y la rueda conserva su apoyo.
+	var axle := Node3D.new()
+	axle.position = WB_WHEEL
+	axle.rotation_degrees.z = -34.0
+	_wheelbarrow_view.add_child(axle)
+	var model := WHEELBARROW.instantiate() as Node3D
+	model.position = -WB_WHEEL
+	axle.add_child(model)
+	_wheelbarrow_mesh = model.get_child(0) as MeshInstance3D
+
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.size = 2.25
+	_wheelbarrow_view.add_child(camera)
+	var focus := Vector3(0, 0.5, 0)
+	camera.position = focus + Vector3(1.35, 1.75, 4.0)
+	camera.look_at(focus)
+	camera.make_current()
+	_wheelbarrow_ground = camera.unproject_position(Vector3(WB_WHEEL.x, 0, 0)).y * WB_SCALE
+	_wheelbarrow_grip = camera.unproject_position(model.to_global(WB_GRIP)).x * WB_SCALE
+	_wheelbarrow_tray = camera.unproject_position(model.to_global(WB_TRAY)).x * WB_SCALE
+
+
+func _wheelbarrow_texture() -> Texture2D:
+	if not _wheelbarrow_view:
+		_make_wheelbarrow_view()
+	var tier := int(Game.s["wb_tier"])
+	if tier != _wheelbarrow_tier:
+		_wheelbarrow_tier = tier
+		for i in _wheelbarrow_mesh.mesh.get_surface_count():
+			var original := _wheelbarrow_mesh.mesh.surface_get_material(i) as StandardMaterial3D
+			if not original.resource_name.begins_with("Carretilla"):
+				continue
+			var paint: StandardMaterial3D
+			if tier > 0:
+				paint = original.duplicate() as StandardMaterial3D
+				paint.albedo_color = WB_COLORS[tier].lightened(0.22) if original.resource_name.ends_with("desgastado") else WB_COLORS[tier]
+			_wheelbarrow_mesh.set_surface_override_material(i, paint)
+		_wheelbarrow_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return _wheelbarrow_view.get_texture()
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	if _own_mine != bool(Game.s["own_mine"]): _update_background()
@@ -70,21 +144,25 @@ func _process(delta: float) -> void:
 	for v in Game.s["fleet"]:
 		if v["trip"] == null or v["trip"].has("delivery"): continue
 		var vid: int = int(v["id"])
+		var is_wb: bool = v["type"] == "wheelbarrow"
 		active[vid] = true
 		if not _vehs.has(vid):
-			var sp := Sprite2D.new(); sp.centered = false; sp.scale = Vector2(1.0 / 3.0, 1.0 / 3.0)
+			var sp := Sprite2D.new()
+			sp.centered = false
+			sp.scale = Vector2.ONE * (WB_SCALE if is_wb else 1.0 / 3.0)
+			if is_wb: sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 			add_child(sp); _vehs[vid] = sp
 			var look: Dictionary = Game.s["look"] if v["trip"]["self"] else _driver_look(vid)
 			var pp := Art.person(look)
 			add_child(pp); _people[vid] = pp
 		var sp: Sprite2D = _vehs[vid]
 		var pp: Node2D = _people[vid]
-		sp.texture = Art.tex(Game.vehicle_tex(v))
+		sp.texture = _wheelbarrow_texture() if is_wb else Art.tex(Game.vehicle_tex(v))
 		var tr: Dictionary = v["trip"]
 		var dur := maxf(1.0, float(tr["end"]) - float(tr["start"]))
 		var p := clampf((Game.now() - float(tr["start"])) / dur, 0.0, 1.0)
-		var w := sp.texture.get_width() / 3.0
-		var h := sp.texture.get_height() / 3.0
+		var w := sp.texture.get_width() * sp.scale.x
+		var h := sp.texture.get_height() * sp.scale.y
 		var park := 40.0 + (lane % 3) * 90.0
 		var x := 0.0
 		var leaving := false
@@ -98,28 +176,17 @@ func _process(delta: float) -> void:
 		sp.flip_h = leaving
 		sp.z_index = 2 + lane * 2
 		var walking := p < 0.3 or p >= 0.7
-		var is_wb: bool = v["type"] == "wheelbarrow"
-		var ps := 0.5
+		var ps := 0.42 if is_wb else 0.5
 		if p >= 0.3 and p < 0.7 and loading_x < 0.0:
-			loading_x = x + w * 0.5
+			loading_x = x + (_wheelbarrow_tray if is_wb else w * 0.5)
 			loading_keys = tr["load"].keys()
 			loading_u = (p - 0.3) / 0.4
 		if is_wb:
-			# la carretilla se escala para que las agarraderas queden en las manos
-			ps = WB_PS
 			pp.pushing = true
 			pp.visible = true
-			var hands: Vector2 = pp.hands_local() * ps
-			var k := (-hands.y) / 16.0
-			sp.scale = Vector2(k / 3.0, k / 3.0)
-			w = 64.0 * k
-			if p < 0.3: x = lerpf(-w - 40.0, park, p / 0.3)
-			elif p >= 0.7: x = lerpf(park, -w - 60.0, (p - 0.7) / 0.3)
-			sp.position = Vector2(x, gy - 38.0 * k - bounce * 0.0)
-			if leaving:
-				pp.position = Vector2(x + (64.0 - 4.0) * k + absf(hands.x), gy)
-			else:
-				pp.position = Vector2(x + 4.0 * k - absf(hands.x), gy)
+			var grip := _wheelbarrow_grip - absf(pp.hands_local().x) * ps
+			sp.position.y = gy - _wheelbarrow_ground
+			pp.position = Vector2(x + (w - grip if leaving else grip), gy)
 			pp.z_index = 3 + lane * 2
 			sp.z_index = 4 + lane * 2
 		else:

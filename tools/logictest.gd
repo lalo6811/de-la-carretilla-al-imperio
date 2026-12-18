@@ -18,14 +18,24 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("/tmp/shots")
 	await get_tree().process_frame
 	Game.new_game(1, "Test", Art.default_look("f"))
+	ok(Game.phase() == "closed" and not Game.shop_open(), "partida nueva: el local sucio empieza cerrado")
+	# Las partidas anteriores guardaban la fase abierta durante la limpieza.
+	Game.s["phase"] = "open"
+	Game.save_game()
 	ok(Game.load_game(1), "recargar una partida antes de limpiar")
+	ok(Game.phase() == "closed", "una partida anterior con el local sucio carga cerrado")
 	ok(Game.clean_spot(0), "se puede limpiar un monton al recargar")
 	ok(Game.load_game(1) and not Game.s["dirt"].has(0) and int(Game.s["energy"]) == 19, "la limpieza queda guardada de inmediato")
 	main.goto("game")
 	await get_tree().create_timer(0.5).timeout
 	var gs = main.current
-	for i in Game.s["dirt"].duplicate(): Game.clean_spot(i)
-	ok(Game.shop_stage() == 1, "limpieza abre el local")
+	var remaining: Array = Game.s["dirt"].duplicate()
+	var last: int = remaining.pop_back()
+	for i in remaining: Game.clean_spot(i)
+	ok(Game.phase() == "closed" and Game.customers.is_empty(), "el local sigue cerrado con un montón pendiente")
+	Game.clean_spot(last)
+	ok(Game.shop_stage() == 1 and Game.shop_open(), "el último montón abre el local")
+	ok(Game.customers.is_empty(), "el local abre antes de que llegue Doña Mari")
 	await get_tree().create_timer(2.5).timeout
 	ok(Game.customers.size() == 1 and int(Game.customers[0].get("tut", 0)) == 1, "tutorial: llega Dona Mari")
 	ok(Game.serve(Game.customers[0])["ok"], "tutorial: entregar a Mari")
