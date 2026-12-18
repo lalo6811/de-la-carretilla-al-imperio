@@ -339,4 +339,4 @@ func _ready() -> void:
 	Game.settings["lang"] = "es"
 	Game.delete_slot(1)
 	print("LOGIC DONE fails=", fails)
-	get_tree().quit()
+	get_tree().quit(1 if fails > 0 else 0)
